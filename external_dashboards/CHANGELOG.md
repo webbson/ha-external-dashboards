@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-04
+
+### Fixed
+
+- Entities removed or disabled in Home Assistant now disappear from dashboards
+  right away (including glob/wildcard matches) instead of staying until the
+  add-on restarts.
+- After the add-on reconnects to Home Assistant, open dashboards catch up on
+  state changes, new entities and removals that happened while disconnected.
+- Entities bound directly to a component keep updating after being removed and
+  re-added in Home Assistant, even when a filtered glob also matches them.
+
+## [0.2.2] — 2026-05-21
+
+### Changed
+
+- Build pipeline fixes only; no functional changes.
+
+## [0.2.1] — 2026-05-21
+
+### Changed
+
+- Build pipeline fixes only; no functional changes.
+
+## [0.2.0] — 2026-05-21
+
+### Added
+
+- **Theme fonts**: themes have a new Fonts section for declaring named font
+  families from uploaded assets, CDN URLs or Google Fonts. Each font is
+  available on dashboards as a `--db-font-{name}` CSS variable.
+
+### Fixed
+
+- Uploaded font files now get the correct type, and the asset picker filters
+  them properly.
+
+## [0.1.9] — 2026-05-08
+
+### Fixed
+
+- Visibility rules using "is truthy" / "is falsy" no longer fail on first save.
+- The entity selector now searches all Home Assistant entities, not just the
+  first 200.
+- The allowed domains dropdown in the component editor is no longer empty.
+- Add-on build fixed for newer pnpm versions.
+
+## [0.1.8] — 2026-04-24
+
+### Added
+
+- Popups can be triggered from Home Assistant by firing an
+  `external_dashboards_popup` event — no `rest_command` setup needed. The
+  Popups page shows a live automation snippet with a copy button.
+
+## [0.1.7] — 2026-04-24
+
+### Fixed
+
+- With several components using the same glob with different filters, an
+  entity whose state changes now moves from one component to the other instead
+  of disappearing from both.
+
+## [0.1.6] — 2026-04-23
+
+### Fixed
+
+- Formatting a template in the code editor no longer corrupts Handlebars
+  expressions (e.g. `"sensor"` becoming `" sensor"`).
+
 ## [0.1.5] — 2026-04-23
 
 ### Added
