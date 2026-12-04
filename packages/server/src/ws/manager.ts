@@ -32,6 +32,8 @@ interface DisplayConnection {
   dashboardId: number;
   slug: string;
   subscribedEntities: Set<string>;
+  /** Entities subscribed for a non-glob reason (explicit binding, visibility, blackout, subscribe_entities) — never dropped by glob filtering */
+  pinnedEntities: Set<string>;
   /** Entities matched by glob patterns that have filters — these need re-evaluation on state changes */
   globMatchedEntities: Map<string, GlobPatternEntry[]>;
   globPatterns: GlobPatternEntry[];
@@ -51,13 +53,15 @@ export class ConnectionManager {
     entityIds: string[],
     globPatterns: GlobPatternEntry[] = [],
     identity?: string,
-    clientRowId?: number
+    clientRowId?: number,
+    pinnedEntityIds: string[] = []
   ) {
     const conn: DisplayConnection = {
       ws,
       dashboardId,
       slug,
       subscribedEntities: new Set(entityIds),
+      pinnedEntities: new Set(pinnedEntityIds),
       globMatchedEntities: new Map(),
       globPatterns,
       identity,
@@ -241,6 +245,8 @@ export class ConnectionManager {
               })
             );
           }
+        } else if (conn.pinnedEntities.has(entityId)) {
+          conn.ws.send(payload);
         } else if (wasSubscribed) {
           conn.subscribedEntities.delete(entityId);
         }
@@ -248,6 +254,38 @@ export class ConnectionManager {
         // Entity is here via explicit binding or derived subscribe_entities — forward as-is
         conn.ws.send(payload);
       }
+    }
+  }
+
+  /** Entity was removed/disabled in HA: drop it from glob expansions and from display state */
+  removeEntity(entityId: string) {
+    const removedPayload = JSON.stringify({ type: "entity_removed", entity_id: entityId });
+    for (const conn of this.connections.values()) {
+      if (conn.ws.readyState !== WebSocket.OPEN) continue;
+      const wasSubscribed = conn.subscribedEntities.has(entityId);
+      const tracked = conn.globMatchedEntities.get(entityId) ?? [];
+      let matched = false;
+      for (const gp of conn.globPatterns) {
+        if (matchGlob(gp.pattern, [entityId]).length === 0) continue;
+        matched = true;
+        const hasFilters = !!(gp.stateFilters?.length || gp.attributeFilters?.length);
+        const inExpansion = hasFilters
+          ? tracked.some((p) => p.instanceId === gp.instanceId && p.selectorName === gp.selectorName)
+          : wasSubscribed;
+        if (!inExpansion) continue;
+        conn.ws.send(
+          JSON.stringify({
+            type: "glob_expansion_remove",
+            pattern: expansionKey(gp),
+            entityId,
+          })
+        );
+      }
+      if (wasSubscribed) conn.ws.send(removedPayload);
+      if (!matched) continue;
+      conn.globMatchedEntities.delete(entityId);
+      // Unsubscribe so a re-enabled entity is re-announced via glob_expansion_update
+      if (!conn.pinnedEntities.has(entityId)) conn.subscribedEntities.delete(entityId);
     }
   }
 

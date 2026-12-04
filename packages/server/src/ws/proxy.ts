@@ -59,6 +59,8 @@ interface GlobExpansionInfo {
 
 interface SubscriptionResult {
   entityIds: string[];
+  /** Non-glob entities (explicit bindings, visibility, blackout) */
+  pinnedEntityIds: string[];
   globExpansions: Record<string, string[]>;
   globPatterns: GlobPatternEntry[];
   /** For tracking which entities came from filtered glob patterns */
@@ -204,7 +206,7 @@ async function getSubscribedEntities(
         instanceId: 0,
         selectorName: globPattern,
       };
-      globExpansions[globPattern] = expanded;
+      globExpansions[expansionKey(gpEntry)] = expanded;
       globPatterns.push(gpEntry);
       globExpansionInfo.push({ pattern: gpEntry, expandedIds: expanded });
     }
@@ -217,6 +219,7 @@ async function getSubscribedEntities(
 
   return {
     entityIds: Array.from(entityIds),
+    pinnedEntityIds: Array.from(accessPatterns.entities),
     globExpansions,
     globPatterns,
     globExpansionInfo,
@@ -275,7 +278,8 @@ export async function setupWebSocketProxy(app: FastifyInstance) {
       subscription.entityIds,
       subscription.globPatterns,
       identity,
-      clientRowId
+      clientRowId,
+      subscription.pinnedEntityIds
     );
 
     // Track initial glob-matched entities for filter re-evaluation
@@ -369,7 +373,10 @@ export async function setupWebSocketProxy(app: FastifyInstance) {
           if (!Array.isArray(entityIds)) return;
 
           for (const entityId of entityIds) {
-            if (conn.subscribedEntities.has(entityId)) continue;
+            if (conn.subscribedEntities.has(entityId)) {
+              conn.pinnedEntities.add(entityId);
+              continue;
+            }
 
             // Allow derived glob patterns AND any valid HA entity (for inline {{state}} refs in templates)
             const matchesDerivedGlob = subscription.derivedGlobPatterns.some(
@@ -379,6 +386,7 @@ export async function setupWebSocketProxy(app: FastifyInstance) {
             if (!matchesDerivedGlob && !state) continue;
 
             conn.subscribedEntities.add(entityId);
+            conn.pinnedEntities.add(entityId);
 
             if (state) {
               socket.send(

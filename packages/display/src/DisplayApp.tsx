@@ -406,6 +406,15 @@ export function DisplayApp() {
       setEntities((prev) => ({ ...prev, [entityId]: state }));
     });
 
+    client.on("entity_removed", (msg) => {
+      const entityId = msg.entity_id as string;
+      setEntities((prev) => {
+        if (!(entityId in prev)) return prev;
+        const { [entityId]: _removed, ...rest } = prev;
+        return rest;
+      });
+    });
+
     client.onReload(() => {
       window.location.reload();
     });
