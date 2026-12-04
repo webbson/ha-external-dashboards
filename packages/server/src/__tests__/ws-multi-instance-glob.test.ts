@@ -144,3 +144,63 @@ describe("ConnectionManager.sendStateUpdate — multi-instance glob", () => {
     expect(conn.subscribedEntities.has(entityId)).toBe(true);
   });
 });
+
+describe("ConnectionManager.removeEntity", () => {
+  it("removes a deleted entity from unfiltered glob and re-adds it when it returns", () => {
+    const cm = new ConnectionManager();
+    const { ws, sent } = mockSocket();
+    const entityId = "sensor.cpd_temp";
+    const gp = { pattern: "sensor.cpd_*", instanceId: 1, selectorName: "sensors" };
+    const conn = cm.add(ws, 1, "test", [entityId], [gp]);
+
+    cm.removeEntity(entityId);
+    expect(sent).toEqual([
+      { type: "glob_expansion_remove", pattern: "1:sensors", entityId },
+      { type: "entity_removed", entity_id: entityId },
+    ]);
+    expect(conn.subscribedEntities.has(entityId)).toBe(false);
+
+    sent.length = 0;
+    const s = makeState("21");
+    cm.sendStateUpdate(entityId, s, s.attributes);
+    expect(sent.some((m) => m.type === "glob_expansion_update" && m.entityId === entityId)).toBe(true);
+  });
+
+  it("leaves glob state alone for entities not matching any glob", () => {
+    const cm = new ConnectionManager();
+    const { ws, sent } = mockSocket();
+    const gp = { pattern: "sensor.cpd_*", instanceId: 1, selectorName: "sensors" };
+    const conn = cm.add(ws, 1, "test", ["light.kitchen"], [gp]);
+    cm.removeEntity("light.kitchen");
+    expect(sent).toEqual([{ type: "entity_removed", entity_id: "light.kitchen" }]);
+    expect(conn.subscribedEntities.has("light.kitchen")).toBe(true);
+  });
+});
+
+describe("ConnectionManager — pinned (non-glob) entities", () => {
+  it("sends entity_removed to subscribers and keeps explicit bindings subscribed", () => {
+    const cm = new ConnectionManager();
+    const { ws, sent } = mockSocket();
+    const conn = cm.add(ws, 1, "test", ["binary_sensor.night"], [], undefined, undefined, ["binary_sensor.night"]);
+    cm.removeEntity("binary_sensor.night");
+    expect(sent).toEqual([{ type: "entity_removed", entity_id: "binary_sensor.night" }]);
+    expect(conn.subscribedEntities.has("binary_sensor.night")).toBe(true);
+  });
+
+  it("keeps forwarding an explicit binding that also fails a filtered glob, even after removal", () => {
+    const cm = new ConnectionManager();
+    const { ws, sent } = mockSocket();
+    const entityId = "sensor.cpd_temp";
+    const gp = { pattern: "sensor.cpd_*", instanceId: 2, selectorName: "s", stateFilters: [{ operator: "eq" as const, value: "on" }] };
+    const conn = cm.add(ws, 1, "test", [entityId], [gp], undefined, undefined, [entityId]);
+
+    cm.removeEntity(entityId);
+    expect(conn.subscribedEntities.has(entityId)).toBe(true);
+
+    sent.length = 0;
+    const s = makeState("21");
+    cm.sendStateUpdate(entityId, s, s.attributes);
+    expect(sent.some((m) => m.type === "state_changed")).toBe(true);
+    expect(conn.subscribedEntities.has(entityId)).toBe(true);
+  });
+});

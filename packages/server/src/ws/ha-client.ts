@@ -9,6 +9,7 @@ export interface HAState {
 }
 
 type StateChangedCallback = (entityId: string, newState: HAState) => void;
+type EntityRemovedCallback = (entityId: string) => void;
 type CustomEventCallback = (eventType: string, data: Record<string, unknown>) => void;
 
 export class HAClient {
@@ -16,6 +17,7 @@ export class HAClient {
   private msgId = 0;
   private states = new Map<string, HAState>();
   private onStateChanged: StateChangedCallback | null = null;
+  private onEntityRemoved: EntityRemovedCallback | null = null;
   private onHaEvent: CustomEventCallback | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private supervisorToken: string;
@@ -34,6 +36,10 @@ export class HAClient {
 
   setOnStateChanged(cb: StateChangedCallback) {
     this.onStateChanged = cb;
+  }
+
+  setOnEntityRemoved(cb: EntityRemovedCallback) {
+    this.onEntityRemoved = cb;
   }
 
   setOnHaEvent(cb: CustomEventCallback) {
@@ -136,8 +142,23 @@ export class HAClient {
           (msg.result as HAState[]).length > 0 &&
           "entity_id" in (msg.result as HAState[])[0]
         ) {
+          // On reconnect, push what changed while disconnected to open displays
+          const previous = this.states;
+          this.states = new Map();
           for (const state of msg.result as HAState[]) {
             this.states.set(state.entity_id, state);
+            const old = previous.get(state.entity_id);
+            if (
+              previous.size > 0 &&
+              (!old ||
+                old.state !== state.state ||
+                JSON.stringify(old.attributes) !== JSON.stringify(state.attributes))
+            ) {
+              this.onStateChanged?.(state.entity_id, state);
+            }
+          }
+          for (const entityId of previous.keys()) {
+            if (!this.states.has(entityId)) this.onEntityRemoved?.(entityId);
           }
           console.log(`Loaded ${this.states.size} entity states from HA`);
         }
@@ -157,8 +178,14 @@ export class HAClient {
     if (!event?.event_type) return;
 
     if (event.event_type === "state_changed") {
-      const data = event.data as { entity_id: string; old_state: HAState | null; new_state: HAState };
-      if (!data?.new_state) return;
+      const data = event.data as { entity_id: string; old_state: HAState | null; new_state: HAState | null };
+      if (!data?.entity_id) return;
+      // HA sends new_state: null when an entity is removed or disabled
+      if (!data.new_state) {
+        this.states.delete(data.entity_id);
+        this.onEntityRemoved?.(data.entity_id);
+        return;
+      }
       const { entity_id, old_state, new_state } = data;
       this.states.set(entity_id, new_state);
 

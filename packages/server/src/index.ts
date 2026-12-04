@@ -74,6 +74,9 @@ async function start() {
   haClient.setOnStateChanged((entityId, newState) => {
     connectionManager.sendStateUpdate(entityId, newState, newState.attributes);
   });
+  haClient.setOnEntityRemoved((entityId) => {
+    connectionManager.removeEntity(entityId);
+  });
 
   const haPopupEventSchema = z.object({
     content: z.object({
