@@ -9,3 +9,6 @@ dist/
 assets/*
 !assets/.gitkeep
 .worktrees
+.claude/
+bugs.md
+docs/superpowers/
